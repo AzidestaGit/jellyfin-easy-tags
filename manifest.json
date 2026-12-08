@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "guid": "9c29fc89-2a04-4413-a0ec-009c47a44b83",
+    "name": "Easy Tags",
+    "description": "Automatically tag movies and shows based on the folder they live in, on a schedule.",
+    "overview": "Rule-based tagging by folder path",
+    "owner": "AzidestaGit",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.0.1.0",
+        "changelog": "Easy Tags plugin: folder-path tag rules on a scheduled task",
+        "targetAbi": "12.2.0.0",
+        "sourceUrl": "https://github.com/AzidestaGit/jellyfin-easy-tags/releases/download/v1.0.1.0/easy-tags_1.0.1.0.zip",
+        "checksum": "fd6ec4ebe0cef88dd8aff8e1732a3880",
+        "timestamp": "2026-12-08T15:00:42Z"
+      }
+    ]
+  }
+]
