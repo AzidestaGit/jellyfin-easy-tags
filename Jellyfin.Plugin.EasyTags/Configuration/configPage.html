@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Easy Tags</title>
+</head>
+<body>
+    <div id="EasyTagsConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-textarea">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="EasyTagsConfigForm">
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Easy Tags</h2>
+                        <p>Each rule adds a tag to movies, shows and videos whose file path contains one of the folders you list.
+                        Shows are tagged at the show level, and their seasons and episodes inherit it.
+                        Rules run on the <b>Apply Easy Tags rules</b> scheduled task (every 30 minutes by default; change it in Dashboard &rarr; Scheduled Tasks).</p>
+                        <p>Paths are as Jellyfin sees them (inside Docker), and matching ignores upper/lowercase.
+                        Wrap folder names in slashes, like <code>/Family Friendly/</code>, so they don't match partial names.</p>
+                    </div>
+
+                    <div id="rulesContainer"></div>
+
+                    <div style="margin: 1em 0;">
+                        <button is="emby-button" type="button" id="btnAddRule" class="raised emby-button">
+                            <span>+ Add rule</span>
+                        </button>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="DryRun" type="checkbox" is="emby-checkbox" />
+                            <span>Dry run</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">Only log what would change (Dashboard &rarr; Logs), without changing any tags.</div>
+                    </div>
+
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                        <button is="emby-button" type="button" id="btnRunNow" class="raised block emby-button">
+                            <span>Save and run now</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function () {
+                var pluginId = '9c29fc89-2a04-4413-a0ec-009c47a44b83';
+                var taskKey = 'EasyTagsApplyRules';
+                var page = document.querySelector('#EasyTagsConfigPage');
+                var container = page.querySelector('#rulesContainer');
+
+                function esc(s) {
+                    return String(s == null ? '' : s)
+                        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                }
+
+                function checkbox(cls, label, checked) {
+                    return '<label class="emby-checkbox-label" style="margin-right:1.5em;">' +
+                        '<input type="checkbox" is="emby-checkbox" class="' + cls + '"' + (checked ? ' checked' : '') + ' />' +
+                        '<span>' + label + '</span></label>';
+                }
+
+                function addRule(rule) {
+                    rule = rule || { Name: '', Enabled: true, PathContains: '', Tag: '', ApplyToMovies: true, ApplyToShows: true, ApplyToVideos: true, RemoveWhenNotMatching: true };
+                    var div = document.createElement('div');
+                    div.className = 'easyTagsRule';
+                    div.style.cssText = 'border:1px solid rgba(128,128,128,.4);border-radius:6px;padding:1em;margin-bottom:1em;';
+                    div.innerHTML =
+                        '<div class="inputContainer"><label class="inputLabel">Rule name</label>' +
+                        '<input type="text" is="emby-input" class="rName" value="' + esc(rule.Name) + '" /></div>' +
+                        '<div class="inputContainer"><label class="inputLabel">Path contains (one per line)</label>' +
+                        '<textarea is="emby-textarea" class="rPaths" rows="3" style="width:100%;">' + esc(rule.PathContains) + '</textarea>' +
+                        '<div class="fieldDescription">Example: /Family Friendly/</div></div>' +
+                        '<div class="inputContainer"><label class="inputLabel">Tag to add</label>' +
+                        '<input type="text" is="emby-input" class="rTag" value="' + esc(rule.Tag) + '" /></div>' +
+                        '<div class="checkboxContainer">' +
+                        checkbox('rEnabled', 'Enabled', rule.Enabled) +
+                        checkbox('rMovies', 'Movies', rule.ApplyToMovies) +
+                        checkbox('rShows', 'Shows', rule.ApplyToShows) +
+                        checkbox('rVideos', 'Other videos', rule.ApplyToVideos) +
+                        '</div>' +
+                        '<div class="checkboxContainer checkboxContainer-withDescription">' +
+                        checkbox('rRemove', 'Remove the tag when an item no longer matches', rule.RemoveWhenNotMatching) +
+                        '</div>' +
+                        '<button is="emby-button" type="button" class="raised emby-button btnRemoveRule"><span>Delete rule</span></button>';
+                    div.querySelector('.btnRemoveRule').addEventListener('click', function () {
+                        div.parentNode.removeChild(div);
+                    });
+                    container.appendChild(div);
+                }
+
+                function readRules() {
+                    var rules = [];
+                    container.querySelectorAll('.easyTagsRule').forEach(function (d) {
+                        rules.push({
+                            Name: d.querySelector('.rName').value.trim(),
+                            PathContains: d.querySelector('.rPaths').value,
+                            Tag: d.querySelector('.rTag').value.trim(),
+                            Enabled: d.querySelector('.rEnabled').checked,
+                            ApplyToMovies: d.querySelector('.rMovies').checked,
+                            ApplyToShows: d.querySelector('.rShows').checked,
+                            ApplyToVideos: d.querySelector('.rVideos').checked,
+                            RemoveWhenNotMatching: d.querySelector('.rRemove').checked
+                        });
+                    });
+                    return rules;
+                }
+
+                function save() {
+                    Dashboard.showLoadingMsg();
+                    return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.Rules = readRules();
+                        config.DryRun = page.querySelector('#DryRun').checked;
+                        return ApiClient.updatePluginConfiguration(pluginId, config);
+                    }).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                        return result;
+                    });
+                }
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        container.innerHTML = '';
+                        (config.Rules || []).forEach(addRule);
+                        page.querySelector('#DryRun').checked = !!config.DryRun;
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+                page.querySelector('#btnAddRule').addEventListener('click', function () {
+                    addRule();
+                });
+
+                page.querySelector('#EasyTagsConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    save();
+                    return false;
+                });
+
+                page.querySelector('#btnRunNow').addEventListener('click', function () {
+                    save().then(function () {
+                        return ApiClient.getScheduledTasks();
+                    }).then(function (tasks) {
+                        var task = (tasks || []).filter(function (t) { return t.Key === taskKey; })[0];
+                        if (!task) {
+                            Dashboard.alert('Could not find the Easy Tags scheduled task.');
+                            return;
+                        }
+                        return ApiClient.startScheduledTask(task.Id).then(function () {
+                            Dashboard.alert('Started. Check Dashboard → Scheduled Tasks for progress and Dashboard → Logs for details.');
+                        });
+                    });
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>
