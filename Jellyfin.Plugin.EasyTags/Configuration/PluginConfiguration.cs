@@ -45,6 +45,11 @@ public class TagRule
     public string Tag { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the genre to add (optional).
+    /// </summary>
+    public string Genre { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets a value indicating whether movies are tagged.
     /// </summary>
     public bool ApplyToMovies { get; set; } = true;

@@ -40,7 +40,7 @@ public class ApplyTagRulesTask : IScheduledTask
     public string Key => "EasyTagsApplyRules";
 
     /// <inheritdoc />
-    public string Description => "Adds and removes tags on movies, shows and videos based on your Easy Tags rules.";
+    public string Description => "Adds and removes tags and genres on movies, shows and videos based on your Easy Tags rules.";
 
     /// <inheritdoc />
     public string Category => "Easy Tags";
@@ -68,7 +68,7 @@ public class ApplyTagRulesTask : IScheduledTask
         }
 
         var rules = config.Rules
-            .Where(r => r.Enabled && !string.IsNullOrWhiteSpace(r.Tag))
+            .Where(r => r.Enabled && (!string.IsNullOrWhiteSpace(r.Tag) || !string.IsNullOrWhiteSpace(r.Genre)))
             .ToList();
 
         if (rules.Count == 0)
@@ -78,10 +78,9 @@ public class ApplyTagRulesTask : IScheduledTask
             return;
         }
 
-        // Tags this plugin is allowed to remove when an item stops matching
-        var managedTags = new HashSet<string>(
-            rules.Where(r => r.RemoveWhenNotMatching).Select(r => r.Tag.Trim()),
-            StringComparer.OrdinalIgnoreCase);
+        // Values this plugin is allowed to remove when an item stops matching
+        var managedTags = ManagedValues(rules, r => r.Tag);
+        var managedGenres = ManagedValues(rules, r => r.Genre);
 
         var items = _libraryManager.GetItemList(new InternalItemsQuery
         {
@@ -107,54 +106,55 @@ public class ApplyTagRulesTask : IScheduledTask
             // Trailing slash so a rule like "/Family Friendly/" also matches the folder itself
             var path = item.Path.Replace('\\', '/') + "/";
 
-            var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var wantedTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var wantedGenres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var rule in rules)
             {
                 if (AppliesToType(rule, item) && PathMatches(rule, path))
                 {
-                    wanted.Add(rule.Tag.Trim());
+                    if (!string.IsNullOrWhiteSpace(rule.Tag))
+                    {
+                        wantedTags.Add(rule.Tag.Trim());
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(rule.Genre))
+                    {
+                        wantedGenres.Add(rule.Genre.Trim());
+                    }
                 }
             }
 
-            var current = item.Tags ?? Array.Empty<string>();
-            var toRemove = current.Where(t => managedTags.Contains(t) && !wanted.Contains(t)).ToList();
-            var toAdd = wanted.Where(t => !current.Contains(t, StringComparer.OrdinalIgnoreCase)).ToList();
+            var newTags = Diff("tag", item, item.Tags, wantedTags, managedTags, prefix, ref added, ref removed);
+            var newGenres = Diff("genre", item, item.Genres, wantedGenres, managedGenres, prefix, ref added, ref removed);
 
-            if (toRemove.Count == 0 && toAdd.Count == 0)
+            if (newTags is null && newGenres is null)
             {
                 continue;
             }
 
             changedItems++;
-            added += toAdd.Count;
-            removed += toRemove.Count;
-
-            foreach (var t in toAdd)
-            {
-                _logger.LogInformation("Easy Tags: {Prefix}add '{Tag}' to {Name} ({Path})", prefix, t, item.Name, item.Path);
-            }
-
-            foreach (var t in toRemove)
-            {
-                _logger.LogInformation("Easy Tags: {Prefix}remove '{Tag}' from {Name} ({Path})", prefix, t, item.Name, item.Path);
-            }
 
             if (config.DryRun)
             {
                 continue;
             }
 
-            item.Tags = current
-                .Where(t => !toRemove.Contains(t, StringComparer.OrdinalIgnoreCase))
-                .Concat(toAdd)
-                .ToArray();
+            if (newTags is not null)
+            {
+                item.Tags = newTags;
+            }
+
+            if (newGenres is not null)
+            {
+                item.Genres = newGenres;
+            }
 
             var parent = item.GetParent() ?? item;
             await _libraryManager.UpdateItemAsync(item, parent, ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
         }
 
         _logger.LogInformation(
-            "Easy Tags: {Prefix}done. {Items} items changed ({Added} tags added, {Removed} removed) out of {Total} checked",
+            "Easy Tags: {Prefix}done. {Items} items changed ({Added} tags/genres added, {Removed} removed) out of {Total} checked",
             prefix,
             changedItems,
             added,
@@ -162,6 +162,55 @@ public class ApplyTagRulesTask : IScheduledTask
             items.Count);
 
         progress.Report(100);
+    }
+
+    private static HashSet<string> ManagedValues(List<TagRule> rules, Func<TagRule, string> selector)
+    {
+        return new HashSet<string>(
+            rules.Where(r => r.RemoveWhenNotMatching && !string.IsNullOrWhiteSpace(selector(r)))
+                .Select(r => selector(r).Trim()),
+            StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Works out the new value list, logs the changes, and returns null when nothing changes.
+    /// </summary>
+    private string[]? Diff(
+        string kind,
+        BaseItem item,
+        string[]? currentValues,
+        HashSet<string> wanted,
+        HashSet<string> managed,
+        string prefix,
+        ref int added,
+        ref int removed)
+    {
+        var current = currentValues ?? Array.Empty<string>();
+        var toRemove = current.Where(v => managed.Contains(v) && !wanted.Contains(v)).ToList();
+        var toAdd = wanted.Where(v => !current.Contains(v, StringComparer.OrdinalIgnoreCase)).ToList();
+
+        if (toRemove.Count == 0 && toAdd.Count == 0)
+        {
+            return null;
+        }
+
+        foreach (var v in toAdd)
+        {
+            _logger.LogInformation("Easy Tags: {Prefix}add {Kind} '{Value}' to {Name} ({Path})", prefix, kind, v, item.Name, item.Path);
+        }
+
+        foreach (var v in toRemove)
+        {
+            _logger.LogInformation("Easy Tags: {Prefix}remove {Kind} '{Value}' from {Name} ({Path})", prefix, kind, v, item.Name, item.Path);
+        }
+
+        added += toAdd.Count;
+        removed += toRemove.Count;
+
+        return current
+            .Where(v => !toRemove.Contains(v, StringComparer.OrdinalIgnoreCase))
+            .Concat(toAdd)
+            .ToArray();
     }
 
     private static bool AppliesToType(TagRule rule, BaseItem item)

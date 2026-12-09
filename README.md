@@ -1,6 +1,6 @@
 # Easy Tags for Jellyfin
 
-Automatically tag movies, shows and videos based on the folder they live in.
+Automatically add tags and genres to movies, shows and videos based on the folder they live in.
 Handy for parental controls: tag everything in a `Family Friendly` folder, then use
 **Allow items with tags** (or **Block items with tags**) on a user's Parental Control tab.
 
@@ -13,7 +13,7 @@ Handy for parental controls: tag everything in a `Family Friendly` folder, then 
 
 ## Use
 
-- **Dashboard → Plugins → Easy Tags**: add rules (path contains → tag).
+- **Dashboard → Plugins → Easy Tags**: add rules (path contains → tag and/or genre).
 - Runs on the **Apply Easy Tags rules** scheduled task (every 30 min by default).
   Change the schedule or run it manually in **Dashboard → Scheduled Tasks**, or click
   **Save and run now** on the plugin page.
@@ -26,3 +26,4 @@ Handy for parental controls: tag everything in a `Family Friendly` folder, then 
   and `TARGET_ABI` in the workflow).
 - With "Remove the tag when an item no longer matches" on, the plugin also removes that
   tag from items you tagged by hand outside the rule's folders.
+- Genres added by a rule can be wiped by a **Replace all metadata** refresh; the next run adds them back.
